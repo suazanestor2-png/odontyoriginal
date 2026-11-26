@@ -1,49 +1,53 @@
+import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.appointments import models as appointment_models  # noqa: F401
+from app.appointments import router as appointments_router
+from app.billing import expenses_router, invoices_router
+from app.billing import models as billing_models  # noqa: F401
+from app.billing import settings_router as billing_settings_router
+from app.catalogs import models as catalogs_models  # noqa: F401
+from app.catalogs import router as catalogs_router
+from app.catalogs.seed import seed_cie10, seed_cups
+from app.clinical_history import models as clinical_history_models  # noqa: F401
+from app.clinical_history import router as clinical_history_router
+from app.clinics import models as clinic_models  # noqa: F401
+from app.clinics import router as clinics_router
+from app.consents import models as consents_models  # noqa: F401
+from app.consents import router as consents_router
+from app.controls import models as controls_models  # noqa: F401
+from app.controls import router as controls_router
+from app.core import internal_router
 from app.core.config import get_cors_origins, settings
+from app.core.database import SessionLocal
 
 # Modelos (necesarios para que SQLAlchemy registre todas las tablas y relaciones)
-from app.identity import models  # noqa: F401
-from app.clinics import models as clinic_models  # noqa: F401
-from app.patients import models as patient_models  # noqa: F401
-from app.appointments import models as appointment_models  # noqa: F401
-from app.clinical_history import models as clinical_history_models  # noqa: F401
-from app.odontogram import models as odontogram_models  # noqa: F401
-from app.notifications import models as notifications_models  # noqa: F401
-from app.catalogs import models as catalogs_models  # noqa: F401
-from app.controls import models as controls_models  # noqa: F401
-from app.billing import models as billing_models  # noqa: F401
-from app.subscriptions import models as subscriptions_models  # noqa: F401
-from app.consents import models as consents_models  # noqa: F401
-
 # Routers
-from app.identity import auth_router, permissions_router, users_router
-from app.clinics import router as clinics_router
-from app.patients import router as patients_router
-from app.appointments import router as appointments_router
-from app.clinical_history import router as clinical_history_router
-from app.odontogram import router as odontogram_router
-from app.notifications import router as notifications_router
-from app.catalogs import router as catalogs_router
-from app.controls import router as controls_router
-from app.billing import expenses_router, invoices_router, settings_router as billing_settings_router
-from app.reports import router as reports_router
-from app.subscriptions import router as subscriptions_router
-from app.consents import router as consents_router
-from app.core import internal_router
+from app.identity import (
+    auth_router,
+    models,  # noqa: F401
+    permissions_router,
+    users_router,
+)
 
 # Seeds
 from app.identity.seed import seed_roles_and_permissions
+from app.notifications import models as notifications_models  # noqa: F401
+from app.notifications import router as notifications_router
+from app.odontogram import models as odontogram_models  # noqa: F401
+from app.odontogram import router as odontogram_router
 from app.odontogram.seed import seed_dental_catalogs
-from app.catalogs.seed import seed_cie10, seed_cups
-from app.core.database import SessionLocal
+from app.patients import models as patient_models  # noqa: F401
+from app.patients import router as patients_router
+from app.reports import router as reports_router
+from app.subscriptions import models as subscriptions_models  # noqa: F401
+from app.subscriptions import router as subscriptions_router
 from app.subscriptions.service import seed_subscription_plans
-
-import time
 
 
 @asynccontextmanager
@@ -114,6 +118,8 @@ async def remove_server_header(request, call_next):
 
 @app.exception_handler(Exception)
 async def handle_unexpected_error(request: Request, exc: Exception):
+    # Se registra la traza en el log del servidor; al cliente solo le llega el mensaje generico
+    logging.getLogger("odonty").exception("Error no controlado en %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Error interno del servidor"})
 
 

@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.clinical_history.schemas import ClarificationIn
 from app.core.database import get_db
 from app.core.deps import require_permission
 from app.identity.models import User
 from app.odontogram import service
-from app.clinical_history.schemas import ClarificationIn
 from app.odontogram.schemas import OdontogramEntryCreateIn, OdontogramEntryOut
 
 router = APIRouter(prefix="/odontogram", tags=["Odontograma"])

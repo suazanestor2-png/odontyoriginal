@@ -1,13 +1,15 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Table, UniqueConstraint
-from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
-from app.core.mixins import AuditMixin, utcnow
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.core.database import Base
+from app.core.mixins import AuditMixin
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 # Tabla puente para la relacion muchos-a-muchos Role <-> Permission
@@ -17,6 +19,9 @@ role_permissions = Table(
     Column("role_id", ForeignKey("roles.id"), primary_key=True),
     Column("permission_id", ForeignKey("permissions.id"), primary_key=True),
 )
+
+if TYPE_CHECKING:
+    from app.clinics.models import Clinic
 
 
 class Permission(Base, AuditMixin):

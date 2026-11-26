@@ -1,10 +1,16 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.core.mixins import AuditMixin
+
+if TYPE_CHECKING:
+    from app.appointments.models import Appointment
+    from app.identity.models import User
+    from app.patients.models import Patient
 
 
 class Notification(Base, AuditMixin):

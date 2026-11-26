@@ -30,7 +30,7 @@ def normalizar(values: dict) -> dict:
         if values.get("phone_number") is not None:
             values["phone_number"] = _telefono(values["phone_number"])
     except ValueError as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     if values.get("email") is not None:
         values["email"] = values["email"].strip().lower()
     if values.get("full_name") is not None:

@@ -3,7 +3,7 @@
 Los routers (auth_router, users_router, permissions_router) solo reciben la peticion,
 validan el permiso y llaman a estas funciones.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import BackgroundTasks, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, or_, select
@@ -13,24 +13,58 @@ from sqlalchemy.orm import Session
 from app.clinics.models import Clinic
 from app.core.config import settings
 from app.core.security import (
-    create_token, decode_token, decrypt_mfa_secret, encrypt_mfa_secret, generate_mfa_secret,
-    generate_otp_code, generate_temp_password, get_totp_uri, hash_otp_code, hash_password,
-    verify_mfa_code, verify_password,
+    create_token,
+    decode_token,
+    decrypt_mfa_secret,
+    encrypt_mfa_secret,
+    generate_mfa_secret,
+    generate_otp_code,
+    generate_temp_password,
+    get_totp_uri,
+    hash_otp_code,
+    hash_password,
+    verify_mfa_code,
+    verify_password,
 )
 from app.core.validators import _telefono
 from app.email_service import send_email, send_welcome_email
 from app.identity.audit import log_event
 from app.identity.cookies import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
 from app.identity.models import (
-    AuditLog, PasswordResetOtp, Permission, RefreshToken, Role, User, UserPermissionOverride,
+    AuditLog,
+    PasswordResetOtp,
+    Permission,
+    RefreshToken,
+    Role,
+    User,
+    UserPermissionOverride,
 )
 from app.identity.permissions import (
-    DELEGABLE, ROLES_PERSONALIZABLES, effective_permissions, overrides, role_permissions,
+    DELEGABLE,
+    ROLES_PERSONALIZABLES,
+    effective_permissions,
+    overrides,
+    role_permissions,
 )
 from app.identity.schemas import (
-    ActiveChangeIn, ChangePasswordIn, ForgotPasswordIn, LoginIn, MFACodeIn, MFALoginRequiredOut,
-    MFASetupOut, MFAVerifyIn, PermissionCatalogOut, RefreshIn, ResetPasswordIn, RoleChangeIn,
-    SelfUpdateIn, TokenOut, UserCreateIn, UserOut, UserPermissionsOut, UserPermissionsUpdateIn,
+    ActiveChangeIn,
+    ChangePasswordIn,
+    ForgotPasswordIn,
+    LoginIn,
+    MFACodeIn,
+    MFALoginRequiredOut,
+    MFASetupOut,
+    MFAVerifyIn,
+    PermissionCatalogOut,
+    RefreshIn,
+    ResetPasswordIn,
+    RoleChangeIn,
+    SelfUpdateIn,
+    TokenOut,
+    UserCreateIn,
+    UserOut,
+    UserPermissionsOut,
+    UserPermissionsUpdateIn,
     UserUpdateIn,
 )
 from app.identity.tokens import revoke_all_refresh_tokens
@@ -53,8 +87,8 @@ def to_user_out(user: User) -> UserOut:
         full_name=user.full_name,
         role_name=user.role.name,
         is_active=user.is_active,
-        phone_number=user.phone_number,                      # NUEVO
-        must_change_password=user.must_change_password,      # NUEVO
+        phone_number=user.phone_number,
+        must_change_password=user.must_change_password,
         professional_registry=user.professional_registry,
     )
 
@@ -69,7 +103,7 @@ def issue_tokens(db: Session, user: User, response: Response) -> TokenOut:
     return TokenOut(
         access_token=access if en_body else None,
         refresh_token=refresh if en_body else None,
-        must_change_password=user.must_change_password,      # NUEVO
+        must_change_password=user.must_change_password,
     )
 
 
@@ -84,7 +118,7 @@ def iniciar_sesion(db: Session, response: Response, data: LoginIn) -> TokenOut |
         log_event(db, "LOGIN_FAILED", detail=f"email={data.email} (no existe)")
         raise INVALID
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     if user.locked_until and user.locked_until > now:
         log_event(db, "LOGIN_BLOCKED", user.id)
         raise HTTPException(status.HTTP_423_LOCKED, "Cuenta bloqueada temporalmente, intenta mas tarde")
@@ -189,7 +223,7 @@ def actualizar_mi_perfil(db: Session, user: User, data: SelfUpdateIn) -> UserOut
         try:
             user.phone_number = _telefono(data.phone_number)
         except ValueError as e:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     db.commit()
     db.refresh(user)
     log_event(db, "PROFILE_UPDATED", user.id)
@@ -204,7 +238,7 @@ def solicitar_recuperacion(db: Session, data: ForgotPasswordIn) -> dict:
         db.add(PasswordResetOtp(
             user_id=user.id,
             code_hash=hash_otp_code(code),
-            expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=settings.OTP_MINUTES),
+            expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=settings.OTP_MINUTES),
         ))
         db.commit()
 
@@ -254,10 +288,10 @@ def restablecer_contrasena(db: Session, data: ResetPasswordIn) -> dict:
     if not user:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo invalido o expirado")
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     otp = db.scalar(
         select(PasswordResetOtp)
-        .where(PasswordResetOtp.user_id == user.id, PasswordResetOtp.used == False)
+        .where(PasswordResetOtp.user_id == user.id, PasswordResetOtp.used.is_(False))
         .order_by(PasswordResetOtp.id.desc())
     )
 
@@ -351,11 +385,11 @@ def crear_usuario(db: Session, background: BackgroundTasks, actor: User, data: U
             "Un admin solo puede crear odontologo o recepcionista",
         )
 
-    email = data.email.lower()   # CAMBIO: el login busca en minusculas, asi que se guarda en minusculas
+    email = data.email.lower()  # el login busca en minusculas
 
     exists = db.scalar(
         select(User).where(
-            or_(User.email == email, User.document_number == data.document_number)   # CAMBIO: usa email
+            or_(User.email == email, User.document_number == data.document_number)
         )
     )
     if exists:
@@ -383,9 +417,9 @@ def crear_usuario(db: Session, background: BackgroundTasks, actor: User, data: U
     db.add(user)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese correo o documento")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un usuario con ese correo o documento") from exc
     db.refresh(user)
 
     background.add_task(send_welcome_email, user.email, user.full_name, temp_password)
@@ -503,7 +537,7 @@ def actualizar_usuario(db: Session, actor: User, user_id: int, data: UserUpdateI
         try:
             target.phone_number = _telefono(data.phone_number)
         except ValueError as e:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
 
     if data.full_name is not None:
         target.full_name = data.full_name.strip()

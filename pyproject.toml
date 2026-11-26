@@ -1,5 +1,16 @@
 [project]
 name = "proyecto-odonty"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = []
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+# B008: FastAPI usa Depends()/Query() en los parametros por diseno
+# UP037: las relaciones de SQLAlchemy necesitan el nombre entre comillas
+ignore = ["B008", "UP037"]

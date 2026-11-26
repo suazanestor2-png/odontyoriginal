@@ -45,7 +45,7 @@ def change_active(
 def get_audit_log(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("audit.view")),
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
 ):
     return service.bitacora(db, limit)
 

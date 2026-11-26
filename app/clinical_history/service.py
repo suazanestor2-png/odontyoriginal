@@ -6,12 +6,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.appointments.models import Appointment
-from app.catalogs.models import Cie10Code
 from app.appointments.service import validar_ventana_de_atencion
+from app.catalogs.models import Cie10Code
 from app.clinical_history.access import log_access
 from app.clinical_history.models import ClinicalAccessLog, ClinicalEntry, ClinicalNote
 from app.clinical_history.schemas import (
-    AccessLogOut, ClarificationIn, ClarificationOut, ClinicalEntryCreateIn, ClinicalEntryOut,
+    AccessLogOut,
+    ClarificationIn,
+    ClarificationOut,
+    ClinicalEntryCreateIn,
+    ClinicalEntryOut,
 )
 from app.controls.models import PatientControl
 from app.controls.service import crear_control, today_bogota

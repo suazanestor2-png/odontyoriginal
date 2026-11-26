@@ -1,11 +1,11 @@
 from enum import Enum as PyEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.core.mixins import AuditMixin
-
 
 # Numeracion FDI (ISO 3950) acordada con el frontend: 32 permanentes + 20 temporales
 PERMANENT_TEETH = [
@@ -24,6 +24,12 @@ TEMPORARY_TEETH = [
 
 VALID_FDI_CODES = sorted(set(PERMANENT_TEETH) | set(TEMPORARY_TEETH))
 _fdi_in_clause = ", ".join(str(c) for c in VALID_FDI_CODES)
+
+if TYPE_CHECKING:
+    from app.appointments.models import Appointment
+    from app.catalogs.models import CupsCode
+    from app.identity.models import User
+    from app.patients.models import Patient
 
 
 class ToothSurface(str, PyEnum):

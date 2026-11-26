@@ -10,7 +10,7 @@ validador oficial del Ministerio. Los valores marcados "POR CONFIRMAR" deben rev
 contra la pagina de terminologias de la guia antes de enviar un RDA real.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.appointments.models import Appointment
 from app.clinical_history.models import ClinicalEntry, ClinicalNote
@@ -61,7 +61,7 @@ def _uuid() -> str:
 
 def _iso(momento: datetime, local: bool = False) -> str:
     """FHIR exige fecha-hora con zona. Las de la base estan en UTC; las de la cita en hora de Colombia."""
-    zona = BOGOTA_TZ if local else timezone.utc
+    zona = BOGOTA_TZ if local else UTC
     return momento.replace(tzinfo=zona).isoformat()
 
 
@@ -274,7 +274,7 @@ def construir_rda(
         "meta": {"tag": [{"code": "preliminar", "display": "RDA preliminar: no validado con el validador del Ministerio"}]},
         "identifier": {"system": "urn:ietf:rfc:3986", "value": _uuid()},
         "type": "document",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "entry": [{"fullUrl": url, "resource": {k: v for k, v in r.items() if v is not None}} for url, r in entradas],
     }
     return bundle, pendientes

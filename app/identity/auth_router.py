@@ -3,11 +3,22 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_active_user, get_current_user
+from app.core.rate_limit import limitar
 from app.identity import service
 from app.identity.models import User
 from app.identity.schemas import (
-    ChangePasswordIn, ForgotPasswordIn, LoginIn, MFACodeIn, MFALoginRequiredOut, MFASetupOut,
-    MFAVerifyIn, RefreshIn, ResetPasswordIn, SelfUpdateIn, TokenOut, UserOut,
+    ChangePasswordIn,
+    ForgotPasswordIn,
+    LoginIn,
+    MFACodeIn,
+    MFALoginRequiredOut,
+    MFASetupOut,
+    MFAVerifyIn,
+    RefreshIn,
+    ResetPasswordIn,
+    SelfUpdateIn,
+    TokenOut,
+    UserOut,
 )
 
 router = APIRouter(prefix="/auth", tags=["Autenticacion"])
@@ -16,17 +27,18 @@ router = APIRouter(prefix="/auth", tags=["Autenticacion"])
 # de la clinica y las crea el admin desde /users. Los pacientes no tienen cuenta.
 
 
-@router.post("/login", response_model=TokenOut | MFALoginRequiredOut)
+@router.post("/login", response_model=TokenOut | MFALoginRequiredOut,
+             dependencies=[Depends(limitar("login", 10, 60))])
 def login(data: LoginIn, response: Response, db: Session = Depends(get_db)):
     return service.iniciar_sesion(db, response, data)
 
 
-@router.post("/mfa/verify", response_model=TokenOut)
+@router.post("/mfa/verify", response_model=TokenOut, dependencies=[Depends(limitar("mfa_verify", 10, 60))])
 def mfa_verify(data: MFAVerifyIn, response: Response, db: Session = Depends(get_db)):
     return service.verificar_mfa_login(db, response, data)
 
 
-@router.post("/refresh", response_model=TokenOut)
+@router.post("/refresh", response_model=TokenOut, dependencies=[Depends(limitar("refresh", 30, 60))])
 def refresh(
     request: Request,
     response: Response,
@@ -63,12 +75,12 @@ def update_me(
     return service.actualizar_mi_perfil(db, user, data)
 
 
-@router.post("/forgot-password")
+@router.post("/forgot-password", dependencies=[Depends(limitar("forgot_password", 5, 900))])
 def forgot_password(data: ForgotPasswordIn, db: Session = Depends(get_db)):
     return service.solicitar_recuperacion(db, data)
 
 
-@router.post("/reset-password")
+@router.post("/reset-password", dependencies=[Depends(limitar("reset_password", 10, 900))])
 def reset_password(data: ResetPasswordIn, db: Session = Depends(get_db)):
     return service.restablecer_contrasena(db, data)
 

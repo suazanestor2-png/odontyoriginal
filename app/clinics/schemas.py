@@ -1,10 +1,9 @@
 from datetime import time
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.validators import Documento, PasswordSegura, Telefono
 
-from pydantic import BaseModel, ConfigDict
 
 class ClinicRegisterIn(BaseModel):
     clinic_name: str = Field(min_length=3, max_length=150)

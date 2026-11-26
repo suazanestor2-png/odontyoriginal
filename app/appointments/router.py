@@ -5,8 +5,11 @@ from sqlalchemy.orm import Session
 
 from app.appointments import service
 from app.appointments.schemas import (
-    AppointmentCancelIn, AppointmentCreateIn, AppointmentOut,
-    AppointmentRescheduleIn, AppointmentStatusIn,
+    AppointmentCancelIn,
+    AppointmentCreateIn,
+    AppointmentOut,
+    AppointmentRescheduleIn,
+    AppointmentStatusIn,
 )
 from app.core.database import get_db
 from app.core.deps import require_permission

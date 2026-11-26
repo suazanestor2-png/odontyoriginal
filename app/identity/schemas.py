@@ -1,8 +1,7 @@
 import re
-
-from pydantic import BaseModel, EmailStr, Field, field_validator
-from pydantic import ConfigDict
 from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class UserOut(BaseModel):
@@ -14,9 +13,9 @@ class UserOut(BaseModel):
     full_name: str
     role_name: str
     is_active: bool
-    phone_number: str | None = None            # NUEVO
+    phone_number: str | None = None
     professional_registry: str | None = None
-    must_change_password: bool = False         # NUEVO
+    must_change_password: bool = False
     # Permisos efectivos (solo los llena /auth/me, para que el frontend muestre u oculte opciones)
     permissions: list[str] = []
 
@@ -66,7 +65,7 @@ class RegisterIn(BaseModel):
     _pw = field_validator("password")(validate_password_strength)
 
 
-class UserCreateIn(BaseModel):                 # NUEVO
+class UserCreateIn(BaseModel):
     professional_registry: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{4,20}$", description="ReTHUS / tarjeta profesional")
     email: EmailStr
     document_number: str
@@ -88,10 +87,10 @@ class TokenOut(BaseModel):
     access_token: str | None = None
     refresh_token: str | None = None
     token_type: str = "bearer"
-    must_change_password: bool = False         # NUEVO
+    must_change_password: bool = False
 
 
-class ChangePasswordIn(BaseModel):             # NUEVO
+class ChangePasswordIn(BaseModel):
     current_password: str = Field(max_length=128)
     new_password: str
 

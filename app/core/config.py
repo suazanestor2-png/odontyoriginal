@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173,http://localhost:8080"
     BREVO_API_KEY: str = ""
     INTERNAL_CRON_SECRET: str = ""
+    # Limite de peticiones por IP en endpoints publicos (login, recuperar clave, registro)
+    RATE_LIMIT_ENABLED: bool = True
+    # Proxies de confianza delante de la API: 1 = solo Render; 2 = Vercel (rewrite /api) + Render
+    RATE_LIMIT_PROXY_HOPS: int = 1
+
     # Sesion en cookies httpOnly. En local por http poner COOKIE_SECURE=false en el .env
     COOKIE_SECURE: bool = True
     COOKIE_SAMESITE: str = "lax"

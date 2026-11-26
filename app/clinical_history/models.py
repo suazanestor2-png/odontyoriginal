@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -6,11 +7,18 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 from app.core.mixins import utcnow
 
-
 # Historia clinica = el conjunto de ClinicalEntry de un paciente, ordenadas por fecha.
 # No existe update ni delete a proposito: es un documento legal, "solo se agrega"
 # (Resolucion 1995 de 1999: sin tachones ni enmendaduras). Solo se registra durante la cita
 # o hasta 2 horas despues; si el odontologo se equivoca, agrega una nota aclaratoria.
+
+if TYPE_CHECKING:
+    from app.appointments.models import Appointment
+    from app.catalogs.models import Cie10Code
+    from app.identity.models import User
+    from app.patients.models import Patient
+
+
 class ClinicalEntry(Base):
     __tablename__ = "clinical_entries"
 

@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import Response
 
@@ -12,7 +12,7 @@ CSRF_HEADER = "X-CSRF-Token"
 
 
 def _max_age(expires_at: datetime) -> int:
-    ahora = datetime.now(timezone.utc).replace(tzinfo=None)
+    ahora = datetime.now(UTC).replace(tzinfo=None)
     return max(int((expires_at - ahora).total_seconds()), 0)
 
 

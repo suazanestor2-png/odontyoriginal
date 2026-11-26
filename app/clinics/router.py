@@ -3,16 +3,22 @@ from sqlalchemy.orm import Session
 
 from app.clinics import service
 from app.clinics.schemas import (
-    ClinicListOut, ClinicOut, ClinicProfileOut, ClinicProfileUpdateIn, ClinicReviewIn,
+    ClinicListOut,
+    ClinicOut,
+    ClinicProfileOut,
+    ClinicProfileUpdateIn,
+    ClinicReviewIn,
 )
 from app.core.database import get_db
 from app.core.deps import get_active_user, require_permission
+from app.core.rate_limit import limitar
 from app.identity.models import User
 
 router = APIRouter(prefix="/clinics", tags=["Clinicas"])
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(limitar("clinic_register", 5, 3600))])
 def register_clinic(
     clinic_name: str = Form(...),
     nit: str = Form(...),

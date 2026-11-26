@@ -1,5 +1,5 @@
 """Copia de la historia clinica en PDF (el paciente es titular de su historia: Ley 2015 de 2020)."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fpdf import FPDF
 
@@ -12,7 +12,7 @@ from app.patients.models import Patient
 
 def _local(momento: datetime) -> datetime:
     """Las fechas se guardan en UTC; en el documento se muestran en hora de Colombia."""
-    return momento.replace(tzinfo=timezone.utc).astimezone(BOGOTA_TZ)
+    return momento.replace(tzinfo=UTC).astimezone(BOGOTA_TZ)
 
 
 def _txt(texto) -> str:
@@ -125,14 +125,14 @@ def render_historia_pdf(
     else:
         anchos = (16, 28, 52, 52, 48)
         pdf.set_font("Helvetica", "B", 8)
-        for ancho, t in zip(anchos, ("Diente", "Superficie", "Hallazgo", "Procedimiento", "CUPS")):
+        for ancho, t in zip(anchos, ("Diente", "Superficie", "Hallazgo", "Procedimiento", "CUPS"), strict=True):
             pdf.cell(ancho, 6, t, border=1, align="C")
         pdf.ln()
         pdf.set_font("Helvetica", "", 8)
         for e in odontograma:
             surface = getattr(e.surface, "value", e.surface) or "completo"
             fila = (e.tooth_fdi, surface, e.condition_name or "", e.procedure_name or "", e.cups_code or "")
-            for ancho, valor in zip(anchos, fila):
+            for ancho, valor in zip(anchos, fila, strict=True):
                 pdf.cell(ancho, 6, _txt(valor)[:34], border=1)
             pdf.ln()
 

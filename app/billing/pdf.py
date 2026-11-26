@@ -62,7 +62,7 @@ def render_invoice_pdf(invoice: Invoice, clinic: Clinic, settings: BillingSettin
     anchos = (22, 92, 16, 30, 30)
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_fill_color(238, 242, 255)
-    for ancho, titulo in zip(anchos, ("CUPS", "Descripcion", "Cant.", "Valor unit.", "Total")):
+    for ancho, titulo in zip(anchos, ("CUPS", "Descripcion", "Cant.", "Valor unit.", "Total"), strict=True):
         pdf.cell(ancho, 7, titulo, border=1, fill=True, align="C")
     pdf.ln()
     pdf.set_font("Helvetica", "", 9)

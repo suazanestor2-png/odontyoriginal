@@ -1,19 +1,17 @@
 import base64
 import hashlib
-import uuid
 import secrets
 import string
-
-from datetime import datetime, timedelta, timezone
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
+import pyotp
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException, status
 
 from app.core.config import settings
-
-import pyotp
 
 
 def _prehash(password: str) -> bytes:
@@ -35,7 +33,7 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 def create_token(sub: int, token_type: str, expires: timedelta, jti: str | None = None) -> tuple[str, str, datetime]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     jti = jti or uuid.uuid4().hex
     exp = now + expires
     payload = {
@@ -63,8 +61,8 @@ def decode_token(token: str, expected_type: str) -> dict:
             algorithms=[settings.ALGORITHM],
             options={"require": ["exp", "sub", "jti", "type"]},
         )
-    except jwt.PyJWTError:
-        raise error
+    except jwt.PyJWTError as exc:
+        raise error from exc
     if payload.get("type") != expected_type:
         raise error
     return payload

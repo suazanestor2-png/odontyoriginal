@@ -1,9 +1,10 @@
+from datetime import time
+
 from sqlalchemy import Integer, String, Time
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 from app.core.mixins import AuditMixin
-from datetime import time
 
 
 class Clinic(Base, AuditMixin):

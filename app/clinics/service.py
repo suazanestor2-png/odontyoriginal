@@ -1,4 +1,6 @@
 """Logica de negocio de clinicas: registro con documentos, revision, perfil y logo."""
+import logging
+
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -16,6 +18,8 @@ from app.email_service import (
 from app.identity.audit import log_event
 from app.identity.models import Role, User
 from app.subscriptions.service import ensure_trial
+
+logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 PDF_CONTENT_TYPES = {"application/pdf", "application/x-pdf"}
@@ -68,7 +72,7 @@ def registrar_clinica(
         phone_number = _telefono(phone_number)
         password = _password(password)
     except ValueError as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
 
     email = email.strip().lower()
     full_name = full_name.strip()
@@ -98,8 +102,9 @@ def registrar_clinica(
         cedula_url = upload_pdf(cedula_bytes, prefix=f"cedula_{nit}")
         rut_url = upload_pdf(rut_bytes, prefix=f"rut_{nit}")
         camara_comercio_url = upload_pdf(camara_bytes, prefix=f"camara_comercio_{nit}")
-    except Exception:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudieron subir los documentos, intenta de nuevo")
+    except Exception as exc:
+        logger.exception("Fallo la subida de documentos de la clinica %s", nit)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudieron subir los documentos, intenta de nuevo") from exc
 
     # --- Crear clinica + usuario admin, en una sola transaccion ---
     clinic = Clinic(
@@ -128,9 +133,10 @@ def registrar_clinica(
 
     try:
         db.commit()
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "No se pudo completar el registro")
+        logger.exception("Fallo el registro de la clinica %s", nit)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "No se pudo completar el registro") from exc
 
     db.refresh(clinic)
     db.refresh(admin_user)
@@ -236,7 +242,7 @@ def actualizar_mi_clinica(db: Session, actor: User, data: ClinicProfileUpdateIn)
         try:
             values["phone"] = _telefono(values["phone"])
         except ValueError as e:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     if values.get("email"):
         values["email"] = values["email"].strip().lower()
     if values.get("working_days"):
@@ -269,8 +275,9 @@ def subir_logo(db: Session, actor: User, logo: UploadFile) -> Clinic:
 
     try:
         clinic.logo_url = upload_image(contenido, prefix=f"logo_clinica_{clinic.id}")
-    except Exception:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudo subir el logo, intenta de nuevo")
+    except Exception as exc:
+        logger.exception("Fallo la subida del logo de la clinica %s", clinic.id)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudo subir el logo, intenta de nuevo") from exc
     db.commit()
     db.refresh(clinic)
     log_event(db, "CLINIC_LOGO_UPDATED", actor.id, f"clinic={clinic.id}")

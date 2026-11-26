@@ -1,11 +1,12 @@
+import secrets
+
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-import secrets
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.identity.models import User
 from app.core.security import decode_token
+from app.identity.models import User
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -44,7 +45,6 @@ def get_current_user(
     return user
 
 
-# NUEVO de lugar: ahora va antes de require_permission
 def get_active_user(user: User = Depends(get_current_user)) -> User:
     # Mientras deba cambiar la clave temporal, solo puede usar /auth/change-password
     if user.must_change_password:
@@ -61,7 +61,7 @@ METODOS_LECTURA = {"GET", "HEAD", "OPTIONS"}
 def require_permission(code: str):
     def checker(
         request: Request,
-        user: User = Depends(get_active_user),   # CAMBIO: antes get_current_user
+        user: User = Depends(get_active_user),
         db: Session = Depends(get_db),
     ) -> User:
         from app.identity.permissions import effective_permissions  # import aqui para evitar ciclos

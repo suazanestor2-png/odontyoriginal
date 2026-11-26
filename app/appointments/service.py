@@ -7,8 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.appointments.models import Appointment
 from app.appointments.schemas import (
-    AppointmentCancelIn, AppointmentCreateIn, AppointmentOut,
-    AppointmentRescheduleIn, AppointmentStatusIn,
+    AppointmentCancelIn,
+    AppointmentCreateIn,
+    AppointmentOut,
+    AppointmentRescheduleIn,
+    AppointmentStatusIn,
 )
 from app.clinics.models import Clinic
 from app.controls.service import link_controls_to_appointment, unlink_controls_from_appointment
