@@ -26,6 +26,7 @@ from app.controls import router as controls_router
 from app.core import internal_router
 from app.core.config import get_cors_origins, settings
 from app.core.database import SessionLocal
+from app.dashboard import router as dashboard_router
 
 # Modelos (necesarios para que SQLAlchemy registre todas las tablas y relaciones)
 # Routers
@@ -109,6 +110,7 @@ app.include_router(reports_router.router)
 app.include_router(subscriptions_router.router)
 app.include_router(consents_router.router)
 app.include_router(audit_router.router)
+app.include_router(dashboard_router.router)
 app.include_router(whatsapp_router.router)
 app.include_router(internal_router.router)
 
