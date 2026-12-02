@@ -1,11 +1,12 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.audit.schemas import AuditEventOut
 from app.core.database import get_db
 from app.core.deps import require_permission
 from app.identity import service
 from app.identity.models import User
-from app.identity.schemas import ActiveChangeIn, AuditLogOut, RoleChangeIn, UserCreateIn, UserOut, UserUpdateIn
+from app.identity.schemas import ActiveChangeIn, RoleChangeIn, UserCreateIn, UserOut, UserUpdateIn
 
 router = APIRouter(prefix="/users", tags=["Usuarios y permisos"])
 
@@ -41,13 +42,14 @@ def change_active(
     return service.cambiar_activo(db, actor, user_id, data)
 
 
-@router.get("/audit-log", response_model=list[AuditLogOut])
+@router.get("/audit-log", response_model=list[AuditEventOut])
 def get_audit_log(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("audit.view")),
     limit: int = Query(100, ge=1, le=500),
 ):
-    return service.bitacora(db, limit)
+    """Ultimos eventos (se conserva por compatibilidad). Para filtros y paginacion usar GET /audit/events."""
+    return service.bitacora(db, actor, limit)
 
 
 @router.get("", response_model=list[UserOut])

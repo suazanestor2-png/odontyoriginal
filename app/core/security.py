@@ -32,7 +32,9 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_token(sub: int, token_type: str, expires: timedelta, jti: str | None = None) -> tuple[str, str, datetime]:
+def create_token(
+    sub: int, token_type: str, expires: timedelta, jti: str | None = None, extra: dict | None = None,
+) -> tuple[str, str, datetime]:
     now = datetime.now(UTC)
     jti = jti or uuid.uuid4().hex
     exp = now + expires
@@ -43,6 +45,7 @@ def create_token(sub: int, token_type: str, expires: timedelta, jti: str | None 
         "iat": now,
         "exp": exp,
         "iss": "Odonty",
+        **(extra or {}),
     }
     token = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return token, jti, exp.replace(tzinfo=None)

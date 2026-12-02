@@ -77,8 +77,26 @@ class RefreshToken(Base, AuditMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Una "sesion" es un inicio de sesion en un equipo. Cada /auth/refresh crea un token nuevo
+    # pero conserva el mismo session_id, asi se puede listar y cerrar la sesion completa.
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    session_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-  #PasswordResetToken
+
+class MfaBackupCode(Base):
+    """Codigos de respaldo del MFA (un solo uso) por si el usuario pierde el celular.
+    Se guarda solo el HMAC del codigo: el codigo en claro se muestra una vez al generarlos."""
+    __tablename__ = "mfa_backup_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class PasswordResetOtp(Base, AuditMixin):
     __tablename__ = "password_reset_otps"
 
@@ -90,13 +108,24 @@ class PasswordResetOtp(Base, AuditMixin):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 class AuditLog(Base):
+    """
+    Bitacora de auditoria: quien hizo que, sobre que registro, cuando y desde donde.
+    Solo se agrega: en PostgreSQL un trigger impide modificar o borrar filas.
+    """
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    user: Mapped["User | None"] = relationship(foreign_keys=[user_id])
+    clinic_id: Mapped[int | None] = mapped_column(ForeignKey("clinics.id"), nullable=True, index=True)
     action: Mapped[str] = mapped_column(String(60), index=True)
+    # Registro afectado, ej. ("appointment", 15) o ("patient", 3)
+    entity_type: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
 

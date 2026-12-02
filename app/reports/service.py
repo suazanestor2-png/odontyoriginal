@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.appointments.models import Appointment
 from app.billing.models import Expense, Invoice, Payment
-from app.core.dates import today_bogota
+from app.core.dates import limites_utc, today_bogota
 from app.identity.models import User
 from app.patients.models import Patient
 from app.reports.schemas import (
@@ -320,9 +320,8 @@ def appointments_report(from_date: date | None, to_date: date | None, db: Sessio
         return dict(db.execute(_scope(q, Appointment, clinic_id).group_by(Appointment.status)).all())
 
     def nuevos(ini, fin) -> int:
-        q = select(func.count()).select_from(Patient).where(
-            func.date(Patient.created_at) >= ini, func.date(Patient.created_at) <= fin
-        )
+        desde, hasta = limites_utc(ini, fin)  # created_at esta en UTC; el periodo en dias de Colombia
+        q = select(func.count()).select_from(Patient).where(Patient.created_at >= desde, Patient.created_at < hasta)
         return db.scalar(_scope(q, Patient, clinic_id))
 
     actual, anterior = por_estado(start, end), por_estado(prev_start, prev_end)

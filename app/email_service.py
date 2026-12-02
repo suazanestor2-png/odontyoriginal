@@ -293,3 +293,41 @@ def send_subscription_alert_email(to_email: str, clinic_name: str, subject: str,
 </html>
 """
     send_email(to=to_email, subject=f"{subject} - Odonty", body=text_body, html_body=html_body)
+
+
+def send_security_alert_email(
+    to_email: str, full_name: str, titulo: str, mensaje: str, cuando: str, ip: str | None, navegador: str | None,
+) -> None:
+    """Aviso de un cambio de seguridad en la cuenta, por si no fue el usuario quien lo hizo."""
+    origen = f"IP {ip}" if ip else "IP desconocida"
+    equipo = navegador or "navegador desconocido"
+    text_body = (
+        f"Hola {full_name},\n\n"
+        f"{mensaje}\n\n"
+        f"Fecha y hora: {cuando} (hora de Colombia)\n"
+        f"Desde: {origen} - {equipo}\n\n"
+        "Si fuiste tu, no tienes que hacer nada.\n"
+        "Si NO fuiste tu, cambia tu contrasena de inmediato desde 'Olvide mi contrasena' "
+        "y avisa al administrador de tu clinica."
+    )
+    e = html.escape
+    celda = "padding: 4px 12px 4px 0; color: #666;"
+    html_body = f"""\
+<html>
+  <body style="font-family: Arial, sans-serif; background-color: #f4f4f7; padding: 24px;">
+    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 32px;">
+      <h2 style="color: #1a1a2e; margin-top: 0;">{e(titulo)}</h2>
+      <p style="color: #333; font-size: 15px;">Hola <strong>{e(full_name)}</strong>,</p>
+      <p style="color: #333; font-size: 15px;">{e(mensaje)}</p>
+      <table style="font-size: 14px; color: #333; margin: 16px 0;">
+        <tr><td style="{celda}">Fecha y hora</td><td>{e(cuando)} (hora de Colombia)</td></tr>
+        <tr><td style="{celda}">Desde</td><td>{e(origen)} &middot; {e(equipo)}</td></tr>
+      </table>
+      <p style="color: #333; font-size: 14px;">Si fuiste tu, no tienes que hacer nada.</p>
+      <p style="color: #b91c1c; font-size: 14px;"><strong>Si no fuiste tu</strong>, cambia tu contrasena de inmediato
+        con "Olvide mi contrasena" y avisa al administrador de tu clinica.</p>
+    </div>
+  </body>
+</html>
+"""
+    send_email(to=to_email, subject=f"Odonty: {titulo}", body=text_body, html_body=html_body)

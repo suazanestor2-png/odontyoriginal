@@ -5,3 +5,7 @@ __pycache__/
 Claude outputs
 Odonty_API_Contrato.pdf
 Odonty_API_Endpoints.docx
+# Copias de seguridad sacadas a mano (nunca al repo)
+backups/
+*.dump
+*.dump.gpg

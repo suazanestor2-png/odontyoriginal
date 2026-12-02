@@ -3,15 +3,21 @@
 Los routers (auth_router, users_router, permissions_router) solo reciben la peticion,
 validan el permiso y llaman a estas funciones.
 """
+import hashlib
+import hmac
+import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clinics.models import Clinic
 from app.core.config import settings
+from app.core.mixins import utcnow
 from app.core.security import (
     create_token,
     decode_token,
@@ -27,11 +33,11 @@ from app.core.security import (
     verify_password,
 )
 from app.core.validators import _telefono
-from app.email_service import send_email, send_welcome_email
+from app.email_service import send_email, send_security_alert_email, send_welcome_email
 from app.identity.audit import log_event
 from app.identity.cookies import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
 from app.identity.models import (
-    AuditLog,
+    MfaBackupCode,
     PasswordResetOtp,
     Permission,
     RefreshToken,
@@ -93,10 +99,23 @@ def to_user_out(user: User) -> UserOut:
     )
 
 
-def issue_tokens(db: Session, user: User, response: Response) -> TokenOut:
-    access, _, access_exp = create_token(user.id, "access", timedelta(minutes=settings.ACCESS_TOKEN_MINUTES))
-    refresh, jti, exp = create_token(user.id, "refresh", timedelta(days=settings.REFRESH_TOKEN_DAYS))
-    db.add(RefreshToken(jti=jti, user_id=user.id, expires_at=exp))
+def issue_tokens(
+    db: Session, user: User, response: Response,
+    session_id: str | None = None, started_at: datetime | None = None,
+) -> TokenOut:
+    """Emite el par de tokens. Un login nuevo abre una sesion; /auth/refresh la continua (mismo session_id)."""
+    session_id = session_id or str(uuid.uuid4())
+    access, _, access_exp = create_token(
+        user.id, "access", timedelta(minutes=settings.ACCESS_TOKEN_MINUTES), extra={"sid": session_id},
+    )
+    refresh, jti, exp = create_token(
+        user.id, "refresh", timedelta(days=settings.REFRESH_TOKEN_DAYS), extra={"sid": session_id},
+    )
+    db.add(RefreshToken(
+        jti=jti, user_id=user.id, expires_at=exp,
+        session_id=session_id, session_started_at=started_at or utcnow(),
+        ip_address=db.info.get("ip"), user_agent=db.info.get("user_agent"),
+    ))
     db.commit()
     set_auth_cookies(response, access, access_exp, refresh, exp)
     en_body = settings.AUTH_TOKENS_IN_BODY
@@ -158,13 +177,30 @@ def iniciar_sesion(db: Session, response: Response, data: LoginIn) -> TokenOut |
     return issue_tokens(db, user, response)
 
 
-def verificar_mfa_login(db: Session, response: Response, data: MFAVerifyIn) -> TokenOut:
+def verificar_mfa_login(
+    db: Session, response: Response, data: MFAVerifyIn, background: BackgroundTasks | None = None,
+) -> TokenOut:
+    """Segundo paso del login: codigo de la app autenticadora (6 digitos) o un codigo de respaldo."""
     payload = decode_token(data.mfa_token, "mfa")
     user = db.get(User, int(payload["sub"]))
+    invalido = HTTPException(status.HTTP_401_UNAUTHORIZED, "Codigo invalido o token vencido")
+    if not user or not user.mfa_enabled:
+        raise invalido
 
-    if not user or not user.mfa_enabled or not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Codigo invalido o token vencido")
-    log_event(db, "LOGIN_MFA_SUCCESS", user.id)
+    if es_codigo_totp(data.code):
+        if not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
+            raise invalido
+        log_event(db, "LOGIN_MFA_SUCCESS", user.id)
+    else:
+        quedan = usar_codigo_respaldo(db, user, data.code)
+        if quedan is None:
+            raise invalido
+        log_event(db, "LOGIN_MFA_BACKUP_CODE", user.id, f"quedan={quedan}")
+        avisar_seguridad(
+            db, background, user, "Se uso un codigo de respaldo",
+            f"Se inicio sesion en tu cuenta con un codigo de respaldo del MFA. Te quedan {quedan} codigos sin usar."
+            + (" Genera codigos nuevos desde Configuracion > Seguridad." if quedan <= 2 else ""),
+        )
 
     return issue_tokens(db, user, response)
 
@@ -191,7 +227,7 @@ def renovar_sesion(db: Session, request: Request, response: Response, data: Refr
     stored.revoked = True
     db.commit()
 
-    return issue_tokens(db, user, response)
+    return issue_tokens(db, user, response, stored.session_id, stored.session_started_at)
 
 
 def cerrar_sesion(db: Session, request: Request, response: Response, data: RefreshIn | None) -> None:
@@ -205,9 +241,10 @@ def cerrar_sesion(db: Session, request: Request, response: Response, data: Refre
     except HTTPException:
         return
     stored = db.scalar(select(RefreshToken).where(RefreshToken.jti == payload["jti"]))
-    if stored:
+    if stored and not stored.revoked:
         stored.revoked = True
         db.commit()
+        log_event(db, "LOGOUT", stored.user_id)
 
 
 def mi_perfil(db: Session, user: User) -> UserOut:
@@ -283,7 +320,7 @@ def solicitar_recuperacion(db: Session, data: ForgotPasswordIn) -> dict:
     return {"detail": "Si el correo existe, recibiras un codigo de recuperacion"}
 
 
-def restablecer_contrasena(db: Session, data: ResetPasswordIn) -> dict:
+def restablecer_contrasena(db: Session, data: ResetPasswordIn, background: BackgroundTasks | None = None) -> dict:
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if not user:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo invalido o expirado")
@@ -315,11 +352,16 @@ def restablecer_contrasena(db: Session, data: ResetPasswordIn) -> dict:
     revoke_all_refresh_tokens(db, user.id)
     db.commit()
     log_event(db, "PASSWORD_RESET_DONE", user.id)
+    avisar_seguridad(db, background, user, "Tu contrasena se restablecio",
+                     "Se restablecio la contrasena de tu cuenta con el codigo enviado a tu correo "
+                     "y se cerraron todas tus sesiones.")
 
     return {"detail": "Contrasena actualizada correctamente"}
 
 
-def cambiar_contrasena(db: Session, user: User, data: ChangePasswordIn) -> None:
+def cambiar_contrasena(
+    db: Session, user: User, data: ChangePasswordIn, background: BackgroundTasks | None = None,
+) -> None:
     if not verify_password(data.current_password, user.hashed_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La contrasena actual no es correcta")
     if verify_password(data.new_password, user.hashed_password):
@@ -330,6 +372,8 @@ def cambiar_contrasena(db: Session, user: User, data: ChangePasswordIn) -> None:
     revoke_all_refresh_tokens(db, user.id)
     db.commit()
     log_event(db, "PASSWORD_CHANGED", user.id)
+    avisar_seguridad(db, background, user, "Tu contrasena cambio",
+                     "La contrasena de tu cuenta de Odonty se cambio y se cerraron todas tus sesiones.")
 
 
 # ---------- MFA ----------
@@ -345,25 +389,202 @@ def configurar_mfa(db: Session, user: User) -> MFASetupOut:
     return MFASetupOut(secret=secret, otpauth_uri=get_totp_uri(secret, user.email))
 
 
-def activar_mfa(db: Session, user: User, data: MFACodeIn) -> dict:
+def activar_mfa(db: Session, user: User, data: MFACodeIn, background: BackgroundTasks | None = None) -> dict:
+    if user.mfa_enabled:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El MFA ya esta activado")
     if not user.mfa_secret:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Primero debes llamar a /mfa/setup")
-    if not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
+    if not es_codigo_totp(data.code) or not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo incorrecto")
 
     user.mfa_enabled = True
+    codigos = generar_codigos_respaldo(db, user)
     db.commit()
-    return {"detail": "MFA activado correctamente"}
+    log_event(db, "MFA_ENABLED", user.id)
+    avisar_seguridad(db, background, user, "Activaste la autenticacion en dos pasos",
+                     "Se activo la autenticacion en dos pasos (MFA) en tu cuenta.")
+    return {
+        "detail": "MFA activado correctamente",
+        "backup_codes": codigos,
+        "aviso": "Guarda estos codigos de respaldo en un lugar seguro. Cada uno sirve una sola vez "
+                 "y no se volveran a mostrar.",
+    }
 
 
-def desactivar_mfa(db: Session, user: User, data: MFACodeIn) -> dict:
-    if not user.mfa_enabled or not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
+def desactivar_mfa(db: Session, user: User, data: MFACodeIn, background: BackgroundTasks | None = None) -> dict:
+    """Se confirma con el codigo de la app o con un codigo de respaldo (si perdio el celular)."""
+    if not user.mfa_enabled:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo incorrecto")
+    if es_codigo_totp(data.code):
+        valido = verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code)
+    else:
+        valido = usar_codigo_respaldo(db, user, data.code) is not None
+    if not valido:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo incorrecto")
 
     user.mfa_enabled = False
     user.mfa_secret = None
+    db.execute(delete(MfaBackupCode).where(MfaBackupCode.user_id == user.id))
     db.commit()
+    log_event(db, "MFA_DISABLED", user.id)
+    avisar_seguridad(db, background, user, "Desactivaste la autenticacion en dos pasos",
+                     "Se desactivo la autenticacion en dos pasos (MFA) de tu cuenta.")
     return {"detail": "MFA desactivado"}
+
+
+# ---------- Codigos de respaldo del MFA ----------
+
+_ALFABETO_RESPALDO = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # sin 0/O ni 1/I/L para no confundirlos
+CANTIDAD_CODIGOS_RESPALDO = 8
+
+
+def es_codigo_totp(code: str) -> bool:
+    return len(code) == 6 and code.isdigit()
+
+
+def _normalizar_respaldo(code: str) -> str:
+    return code.replace("-", "").replace(" ", "").upper()
+
+
+def _hash_respaldo(code: str) -> str:
+    return hmac.new(settings.SECRET_KEY.encode(), _normalizar_respaldo(code).encode(), hashlib.sha256).hexdigest()
+
+
+def generar_codigos_respaldo(db: Session, user: User) -> list[str]:
+    """Reemplaza los codigos anteriores por 8 nuevos (formato XXXXX-XXXXX). No hace commit."""
+    db.execute(delete(MfaBackupCode).where(MfaBackupCode.user_id == user.id))
+    codigos = []
+    for _ in range(CANTIDAD_CODIGOS_RESPALDO):
+        crudo = "".join(secrets.choice(_ALFABETO_RESPALDO) for _ in range(10))
+        codigos.append(f"{crudo[:5]}-{crudo[5:]}")
+        db.add(MfaBackupCode(user_id=user.id, code_hash=_hash_respaldo(crudo)))
+    return codigos
+
+
+def usar_codigo_respaldo(db: Session, user: User, code: str) -> int | None:
+    """Marca el codigo como usado. Devuelve cuantos quedan, o None si no es valido."""
+    buscado = _hash_respaldo(code)
+    disponibles = db.scalars(
+        select(MfaBackupCode)
+        .where(MfaBackupCode.user_id == user.id, MfaBackupCode.used_at.is_(None))
+        .with_for_update()
+    ).all()
+    encontrado = next((c for c in disponibles if hmac.compare_digest(c.code_hash, buscado)), None)
+    if not encontrado:
+        return None
+    encontrado.used_at = utcnow()
+    db.commit()
+    return len(disponibles) - 1
+
+
+def estado_codigos_respaldo(db: Session, user: User) -> dict:
+    if not user.mfa_enabled:
+        return {"mfa_enabled": False, "remaining": 0, "total": 0, "generated_at": None}
+    codigos = db.scalars(select(MfaBackupCode).where(MfaBackupCode.user_id == user.id)).all()
+    return {
+        "mfa_enabled": True,
+        "remaining": sum(1 for c in codigos if c.used_at is None),
+        "total": len(codigos),
+        "generated_at": min((c.created_at for c in codigos), default=None),
+    }
+
+
+def regenerar_codigos_respaldo(
+    db: Session, user: User, data: MFACodeIn, background: BackgroundTasks | None = None,
+) -> dict:
+    """Pide el codigo de la app autenticadora para confirmar. Los codigos anteriores dejan de servir."""
+    if not user.mfa_enabled:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Primero activa el MFA")
+    if not es_codigo_totp(data.code) or not verify_mfa_code(decrypt_mfa_secret(user.mfa_secret), data.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Codigo incorrecto")
+    codigos = generar_codigos_respaldo(db, user)
+    db.commit()
+    log_event(db, "MFA_BACKUP_CODES_REGENERATED", user.id)
+    avisar_seguridad(db, background, user, "Generaste codigos de respaldo nuevos",
+                     "Se generaron codigos de respaldo nuevos para tu MFA. Los anteriores ya no sirven.")
+    return {
+        "detail": "Codigos de respaldo generados",
+        "backup_codes": codigos,
+        "aviso": "Guarda estos codigos en un lugar seguro. Los anteriores ya no sirven.",
+    }
+
+
+# ---------- Sesiones abiertas ----------
+
+def _describir_equipo(user_agent: str | None) -> str:
+    """Nombre corto del navegador y sistema, ej. 'Chrome en Windows'."""
+    ua = user_agent or ""
+    if not ua:
+        return "Equipo desconocido"
+    navegador = next((n for clave, n in (
+        ("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"), ("PostmanRuntime", "Postman"), ("python-httpx", "Cliente Python"),
+        ("testclient", "Cliente de pruebas"),
+    ) if clave in ua), "Navegador")
+    sistema = next((n for clave, n in (
+        ("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+        ("Mac OS", "macOS"), ("Linux", "Linux"),
+    ) if clave in ua), None)
+    return f"{navegador} en {sistema}" if sistema else navegador
+
+
+def listar_sesiones(db: Session, user: User) -> list[dict]:
+    """Sesiones abiertas del usuario (una por equipo donde inicio sesion), la mas reciente primero."""
+    tokens = db.scalars(
+        select(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False), RefreshToken.expires_at > utcnow())
+        .order_by(RefreshToken.created_at.desc())
+    ).all()
+    actual = db.info.get("session_id")
+    vistas: dict[str, dict] = {}
+    for t in tokens:
+        sid = t.session_id or f"t{t.id}"
+        if sid in vistas:
+            continue
+        vistas[sid] = {
+            "id": sid,
+            "device": _describir_equipo(t.user_agent),
+            "user_agent": t.user_agent,
+            "ip_address": t.ip_address,
+            "started_at": t.session_started_at or t.created_at,
+            "last_activity_at": t.created_at,
+            "expires_at": t.expires_at,
+            "current": actual is not None and sid == actual,
+        }
+    return list(vistas.values())
+
+
+def cerrar_sesion_por_id(db: Session, user: User, session_id: str) -> None:
+    query = update(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False))
+    if session_id.startswith("t") and session_id[1:].isdigit():
+        query = query.where(RefreshToken.id == int(session_id[1:]), RefreshToken.session_id.is_(None))
+    else:
+        query = query.where(RefreshToken.session_id == session_id)
+    if not db.execute(query.values(revoked=True)).rowcount:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sesion no encontrada o ya cerrada")
+    db.commit()
+    log_event(db, "SESSION_REVOKED", user.id, f"sesion={session_id[:8]}")
+
+
+def cerrar_otras_sesiones(db: Session, user: User) -> dict:
+    """Cierra todas las sesiones menos la actual."""
+    cerradas = revoke_all_refresh_tokens(db, user.id, except_session=db.info.get("session_id"))
+    db.commit()
+    log_event(db, "SESSIONS_REVOKED_OTHERS", user.id, f"cerradas={cerradas}")
+    return {"detail": "Se cerraron las demas sesiones", "closed": cerradas}
+
+
+# ---------- Avisos de seguridad por correo ----------
+
+def avisar_seguridad(db: Session, background: BackgroundTasks | None, user: User, titulo: str, mensaje: str) -> None:
+    """Correo al usuario cuando cambia algo de seguridad en su cuenta (se envia despues de responder)."""
+    if background is None or not user.email:
+        return
+    cuando = datetime.now(ZoneInfo("America/Bogota")).strftime("%d/%m/%Y %I:%M %p")
+    background.add_task(
+        send_security_alert_email, user.email, user.full_name, titulo, mensaje, cuando,
+        db.info.get("ip"), _describir_equipo(db.info.get("user_agent")),
+    )
 
 
 # ======================================================================
@@ -487,9 +708,11 @@ def cambiar_activo(db: Session, actor: User, user_id: int, data: ActiveChangeIn)
     return to_user_out(target)
 
 
-def bitacora(db: Session, limit: int) -> list[AuditLog]:
-    logs = db.query(AuditLog).order_by(AuditLog.id.desc()).limit(limit).all()
-    return logs
+def bitacora(db: Session, actor: User, limit: int):
+    from app.audit.service import listar_eventos
+
+    eventos, _ = listar_eventos(db, actor, limit, 0)
+    return eventos
 
 
 def listar_usuarios(db: Session, actor: User, search: str | None, role: str | None, is_active: bool | None,

@@ -8,11 +8,11 @@ from app.core.mixins import utcnow
 def client_ip(request: Request | None) -> str | None:
     if request is None:
         return None
-    # En Render la app esta detras de un proxy: la IP real viene en X-Forwarded-For
-    reenviada = request.headers.get("x-forwarded-for")
-    if reenviada:
-        return reenviada.split(",")[0].strip()[:45]
-    return request.client.host[:45] if request.client else None
+    # Detras del proxy de Render: se toma la IP que puso el proxy de confianza (no la primera
+    # de X-Forwarded-For, que la puede inventar el cliente)
+    from app.core.rate_limit import ip_real
+
+    return ip_real(request)
 
 
 def log_access(

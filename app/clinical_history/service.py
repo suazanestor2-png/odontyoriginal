@@ -1,5 +1,5 @@
 """Logica de negocio de la historia clinica: registrar consultas, listarlas y auditar accesos."""
-from datetime import date, datetime, time
+from datetime import date
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy import func, select
@@ -19,6 +19,7 @@ from app.clinical_history.schemas import (
 )
 from app.controls.models import PatientControl
 from app.controls.service import crear_control, today_bogota
+from app.core.dates import limites_utc
 from app.identity.audit import log_event
 from app.identity.models import User
 from app.patients.models import Patient
@@ -176,10 +177,11 @@ def registro_de_accesos(db: Session, actor: User, patient_id: int | None, user_i
         query = query.where(ClinicalAccessLog.patient_id == patient_id)
     if user_id:
         query = query.where(ClinicalAccessLog.user_id == user_id)
+    desde, hasta = limites_utc(from_date, to_date)  # accessed_at se guarda en UTC; las fechas son de Colombia
     if from_date:
-        query = query.where(ClinicalAccessLog.accessed_at >= datetime.combine(from_date, time.min))
+        query = query.where(ClinicalAccessLog.accessed_at >= desde)
     if to_date:
-        query = query.where(ClinicalAccessLog.accessed_at <= datetime.combine(to_date, time.max))
+        query = query.where(ClinicalAccessLog.accessed_at < hasta)
 
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
     items = db.scalars(query.order_by(ClinicalAccessLog.id.desc()).limit(limit).offset(offset)).all()

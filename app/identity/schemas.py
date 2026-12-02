@@ -123,8 +123,12 @@ class MFASetupOut(BaseModel):
     otpauth_uri: str
 
 
+# 6 digitos de la app autenticadora, o un codigo de respaldo XXXXX-XXXXX (con o sin guion)
+CODIGO_MFA = r"^(\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5})$"
+
+
 class MFACodeIn(BaseModel):
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=CODIGO_MFA)
 
 
 class MFALoginRequiredOut(BaseModel):
@@ -134,7 +138,31 @@ class MFALoginRequiredOut(BaseModel):
 
 class MFAVerifyIn(BaseModel):
     mfa_token: str
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=CODIGO_MFA)
+
+
+class MFABackupCodesOut(BaseModel):
+    detail: str
+    backup_codes: list[str]
+    aviso: str
+
+
+class MFABackupStatusOut(BaseModel):
+    mfa_enabled: bool
+    remaining: int
+    total: int
+    generated_at: datetime | None
+
+
+class SessionOut(BaseModel):
+    id: str
+    device: str
+    user_agent: str | None
+    ip_address: str | None
+    started_at: datetime
+    last_activity_at: datetime
+    expires_at: datetime
+    current: bool
 
 
 class AuditLogOut(BaseModel):

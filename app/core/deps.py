@@ -42,6 +42,17 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario no autorizado")
+    # La sesion pudo cerrarse desde otro equipo (o al cambiar la clave): el token deja de servir ya,
+    # sin esperar a que venza. Los tokens emitidos antes de existir "sid" se aceptan hasta que venzan.
+    sid = payload.get("sid")
+    if sid is not None:
+        from app.identity.tokens import sesion_activa
+
+        if not sesion_activa(db, user.id, sid):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "La sesion fue cerrada",
+                                headers={"WWW-Authenticate": "Bearer"})
+    db.info["user_id"] = user.id
+    db.info["session_id"] = sid
     return user
 
 

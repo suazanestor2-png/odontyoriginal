@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.appointments import models as appointment_models  # noqa: F401
 from app.appointments import router as appointments_router
+from app.audit import router as audit_router
 from app.billing import expenses_router, invoices_router
 from app.billing import models as billing_models  # noqa: F401
 from app.billing import settings_router as billing_settings_router
@@ -48,6 +49,7 @@ from app.reports import router as reports_router
 from app.subscriptions import models as subscriptions_models  # noqa: F401
 from app.subscriptions import router as subscriptions_router
 from app.subscriptions.service import seed_subscription_plans
+from app.whatsapp import router as whatsapp_router
 
 
 @asynccontextmanager
@@ -106,6 +108,8 @@ app.include_router(billing_settings_router.router)
 app.include_router(reports_router.router)
 app.include_router(subscriptions_router.router)
 app.include_router(consents_router.router)
+app.include_router(audit_router.router)
+app.include_router(whatsapp_router.router)
 app.include_router(internal_router.router)
 
 

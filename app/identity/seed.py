@@ -52,7 +52,7 @@ ROLE_PERMISSIONS = {
         "controls.view", "controls.create", "controls.edit",
         "billing.view", "billing.create", "billing.void", "billing.settings",
         "expenses.manage", "reports.view", "clinic.settings",
-        "users.manage_permissions", "consents.manage", "clinical_history.audit",
+        "users.manage_permissions", "consents.manage", "clinical_history.audit", "audit.view",
     ],
     "odontologo": [
         "patients.view",
